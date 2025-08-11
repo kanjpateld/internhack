@@ -1,0 +1,309 @@
+// This is your Prisma schema file,
+// learn more about it in the docs: https://pris.ly/d/prisma-schema
+
+// Looking for ways to speed up your queries, or scale easily with your serverless or edge functions?
+// Try Prisma Accelerate: https://pris.ly/cli/accelerate-init
+
+generator client {
+  provider = "prisma-client-js"
+  output   = "../generated/prisma"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+model User {
+  id               String       @id @default(uuid())
+  createdAt        DateTime     @default(now())
+  updatedAt        DateTime     @updatedAt
+  email            String       @unique
+  passwordHash     String
+  fullName         String
+  phone            String?
+  role             UserRole
+  kycVerified      Boolean      @default(false)
+  ecoPoints        EcoPoints[]
+  scrapListings    ScrapListing[]
+  pickups          Pickup[]      @relation("UserPickups")
+  addresses        Address[]
+  documents        Document[]
+  notifications    Notification[]
+  feedbacks        Feedback[]    @relation("UserFeedbacks")
+  feedbackReceived Feedback[]
+  managedEvents    Event[]       @relation("EventManagers")
+  admin            Boolean       @default(false)
+  businessProfile  BusinessProfile?
+  contractsAsBuyer Contract[]    @relation("ContractBuyer")
+  bids             ContractBid[]
+  eventRegistrations EventRegistration[]
+  reportsGenerated Report[]
+}
+
+enum UserRole {
+  INDIVIDUAL
+  BUSINESS
+  GOVERNMENT_ADMIN
+  SCRAP_BUYER
+  PLATFORM_ADMIN
+}
+
+model Address {
+  id        String   @id @default(uuid())
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+  user      User     @relation(fields: [userId], references: [id])
+  userId    String
+  label     String
+  line1     String
+  line2     String?
+  city      String
+  state     String
+  postal    String
+  lat       Float?
+  lng       Float?
+  isDefault Boolean  @default(false)
+  scrapListings ScrapListing[]
+}
+
+model ScrapListing {
+  id           String      @id @default(uuid())
+  createdAt    DateTime    @default(now())
+  updatedAt    DateTime    @updatedAt
+  createdBy    User        @relation(fields: [createdById], references: [id])
+  createdById  String
+  type         ScrapType
+  title        String
+  description  String?
+  estimatedKg  Float
+  images       String[]
+  status       ListingStatus @default(PENDING)
+  scheduledAt  DateTime?
+  pickup       Pickup?
+  address      Address      @relation(fields: [addressId], references: [id])
+  addressId    String
+  business     BusinessProfile? @relation(fields: [businessId], references: [id])
+  businessId   String?
+}
+
+enum ScrapType {
+  PAPER
+  PLASTIC
+  METAL
+  E_WASTE
+  GLASS
+  TEXTILE
+  OTHER
+}
+
+enum ListingStatus {
+  PENDING
+  SCHEDULED
+  PICKED_UP
+  CANCELLED
+}
+
+model Pickup {
+  id             String      @id @default(uuid())
+  createdAt      DateTime    @default(now())
+  updatedAt      DateTime    @updatedAt
+  listing        ScrapListing @relation(fields: [listingId], references: [id])
+  listingId      String      @unique
+  assignedTo     User?       @relation("UserPickups", fields: [assignedToId], references: [id])
+  assignedToId   String?
+  scheduledAt    DateTime
+  status         PickupStatus @default(REQUESTED)
+  beforeImages   String[]
+  afterImages    String[]
+  invoiceId      String?
+  routePolyline  String?
+}
+
+enum PickupStatus {
+  REQUESTED
+  ASSIGNED
+  IN_PROGRESS
+  COMPLETED
+  CANCELLED
+}
+
+model BusinessProfile {
+  id            String   @id @default(uuid())
+  createdAt     DateTime @default(now())
+  updatedAt     DateTime @updatedAt
+  user          User     @relation(fields: [userId], references: [id])
+  userId        String   @unique
+  companyName   String
+  gstNumber     String?
+  eprEnabled    Boolean  @default(false)
+  csrEnabled    Boolean  @default(false)
+  contracts     Contract[]
+  shreddingJobs ShreddingJob[]
+  events        Event[]
+  scrapListings ScrapListing[]
+}
+
+model Contract {
+  id            String   @id @default(uuid())
+  createdAt     DateTime @default(now())
+  updatedAt     DateTime @updatedAt
+  buyer         User     @relation("ContractBuyer", fields: [buyerId], references: [id])
+  buyerId       String
+  business      BusinessProfile @relation(fields: [businessId], references: [id])
+  businessId    String
+  title         String
+  description   String?
+  startDate     DateTime
+  endDate       DateTime?
+  value         Decimal
+  status        ContractStatus @default(OPEN)
+  bids          ContractBid[]
+  documents     Document[]
+}
+
+enum ContractStatus {
+  OPEN
+  UNDER_REVIEW
+  AWARDED
+  ACTIVE
+  COMPLETED
+  CANCELLED
+}
+
+model ContractBid {
+  id          String   @id @default(uuid())
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+  contract    Contract @relation(fields: [contractId], references: [id])
+  contractId  String
+  bidder      User     @relation(fields: [bidderId], references: [id])
+  bidderId    String
+  amount      Decimal
+  message     String?
+  status      BidStatus @default(PENDING)
+}
+
+enum BidStatus {
+  PENDING
+  ACCEPTED
+  REJECTED
+}
+
+model EcoPoints {
+  id          String   @id @default(uuid())
+  createdAt   DateTime @default(now())
+  user        User     @relation(fields: [userId], references: [id])
+  userId      String
+  points      Int
+  reason      String
+  redeemed    Boolean  @default(false)
+}
+
+model Document {
+  id          String   @id @default(uuid())
+  createdAt   DateTime @default(now())
+  owner       User     @relation(fields: [ownerId], references: [id])
+  ownerId     String
+  url         String
+  kind        DocumentKind
+  metadata    Json?
+  contract    Contract? @relation(fields: [contractId], references: [id])
+  contractId  String?
+}
+
+enum DocumentKind {
+  KYC
+  INVOICE
+  SHREDDING_CERT
+  EPR_CERT
+  VEHICLE_RC
+  OTHER
+}
+
+model Notification {
+  id          String   @id @default(uuid())
+  createdAt   DateTime @default(now())
+  user        User     @relation(fields: [userId], references: [id])
+  userId      String
+  title       String
+  body        String
+  read        Boolean  @default(false)
+  channel     NotificationChannel @default(IN_APP)
+}
+
+enum NotificationChannel {
+  IN_APP
+  EMAIL
+  SMS
+}
+
+model Feedback {
+  id          String   @id @default(uuid())
+  createdAt   DateTime @default(now())
+  reviewer    User     @relation("UserFeedbacks", fields: [reviewerId], references: [id])
+  reviewerId  String
+  targetUser  User?    @relation(fields: [targetUserId], references: [id])
+  targetUserId String?
+  rating      Int
+  comment     String?
+}
+
+model Event {
+  id            String   @id @default(uuid())
+  createdAt     DateTime @default(now())
+  updatedAt     DateTime @updatedAt
+  title         String
+  description   String?
+  date          DateTime
+  organizer     BusinessProfile? @relation(fields: [organizerId], references: [id])
+  organizerId   String?
+  managers      User[]    @relation("EventManagers")
+  registrations EventRegistration[]
+}
+
+model EventRegistration {
+  id        String   @id @default(uuid())
+  createdAt DateTime @default(now())
+  event     Event    @relation(fields: [eventId], references: [id])
+  eventId   String
+  user      User     @relation(fields: [userId], references: [id])
+  userId    String
+}
+
+model ShreddingJob {
+  id            String   @id @default(uuid())
+  createdAt     DateTime @default(now())
+  updatedAt     DateTime @updatedAt
+  business      BusinessProfile @relation(fields: [businessId], references: [id])
+  businessId    String
+  status        ShreddingStatus @default(REQUESTED)
+  mediaProofs   String[]
+  certificate   String?
+}
+
+enum ShreddingStatus {
+  REQUESTED
+  SCHEDULED
+  IN_PROGRESS
+  COMPLETED
+}
+
+model Report {
+  id          String   @id @default(uuid())
+  createdAt   DateTime @default(now())
+  type        ReportType
+  payload     Json
+  generatedBy User?     @relation(fields: [generatedById], references: [id])
+  generatedById String?
+}
+
+enum ReportType {
+  SCRAP_VOLUME
+  USER_GROWTH
+  CONTRACT
+  PICKUP_EFFICIENCY
+  CARBON_OFFSET
+  ECO_POINTS_DISTRIBUTION
+  FEEDBACK_SUMMARY
+}
